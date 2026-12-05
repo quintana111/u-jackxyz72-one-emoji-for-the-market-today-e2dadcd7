@@ -20,16 +20,21 @@ function intoFile(raw: string): Candidate {
   return { raw, mode: 'file' };
 }
 
+// Directory probe for the argv[2] case: true only when the resolved
+// path exists and is a directory; any stat failure means "not a
+// directory", so the value is treated as a literal file path.
+function isDirectory(raw: string): boolean {
+  try {
+    return fs.statSync(path.resolve(raw)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 // Classifier for the argv[2] case: an existing directory means
 // "join entry.txt", anything else is taken as the file path itself.
 function classifyArgv(raw: string): Candidate {
-  let info: fs.Stats | null = null;
-  try {
-    info = fs.statSync(path.resolve(raw));
-  } catch {
-    info = null;
-  }
-  return info !== null && info.isDirectory() ? intoDirectory(raw) : intoFile(raw);
+  return isDirectory(raw) ? intoDirectory(raw) : intoFile(raw);
 }
 
 // Priority table, scanned top to bottom; the first row that yields a
@@ -45,16 +50,15 @@ const TABLE: Array<{
 ];
 
 function pickTarget(): string {
-  for (const row of TABLE) {
+  const found = TABLE.map((row) => {
     const value = row.probe();
-    if (value === undefined || value === '') {
-      continue;
-    }
-    const candidate = row.wrap(value);
-    const base = path.resolve(candidate.raw);
-    return candidate.mode === 'directory' ? path.join(base, 'entry.txt') : base;
+    return value === undefined || value === '' ? null : row.wrap(value);
+  }).find((candidate): candidate is Candidate => candidate !== null);
+  if (found === undefined) {
+    return '/output/entry.txt';
   }
-  return '/output/entry.txt';
+  const base = path.resolve(found.raw);
+  return found.mode === 'directory' ? path.join(base, 'entry.txt') : base;
 }
 
 const target = pickTarget();
